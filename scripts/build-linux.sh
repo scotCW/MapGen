@@ -87,6 +87,10 @@ fi
 
 command -v cargo >/dev/null || { echo "error: cargo not found — install Rust from https://rustup.rs" >&2; exit 1; }
 
+# Keep the build machine's paths (home directory, checkout) out of the binary;
+# see build-release.sh. The last matching prefix wins, so the repo goes last.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=."
+
 echo "==> Building frontend + Tauri bundles"
 # Start from an empty bundle dir: the Flatpak step packages whichever .deb it
 # finds there, so a leftover from an older version must not be picked up.

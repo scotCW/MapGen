@@ -79,6 +79,9 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
 swift-app/.build/
+# Xcode per-user state (window layout, scheme choices). It names the local
+# account in its path and contents, so it must never be committed.
+xcuserdata/
 
 # Linux packages built by scripts/build-linux-docker.sh
 dist-linux/
