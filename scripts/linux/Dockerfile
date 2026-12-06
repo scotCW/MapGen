@@ -43,8 +43,8 @@ RUN curl -fsSLo /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${
 # The AppImage helpers Tauri's bundler would otherwise download unpinned. It
 # skips a download when the file is already in its cache (~/.cache/tauri), so
 # seed exactly the paths tauri-bundler 2.13 uses (see its
-# bundle/linux/appimage/linuxdeploy.rs; the GTK and GStreamer plugins are
-# built into it). A Tauri upgrade can change these names: the build then
+# bundle/linux/appimage/linuxdeploy.rs and gst_plugin.rs; the GTK and
+# GStreamer linuxdeploy plugins are built into it). A Tauri upgrade can change these names: the build then
 # fails in build-linux-docker.sh, which allows no unpinned file in the cache.
 # The AppImage plugin's ELF magic (bytes 8-10) is zeroed: x86_64 emulation
 # (Rosetta/QEMU binfmt) rejects AppImages with "Exec format error" otherwise.
@@ -61,6 +61,9 @@ RUN set -eux; c=/root/.cache/tauri; \
     fetch linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage \
       https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage \
       992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3; \
+    fetch gstreamer-1.0/x86_64/libgsttauriasset.so \
+      https://github.com/tauri-apps/tauri-gstreamer-plugin/releases/download/gst-plugin-tauri-v0.0.2/libgsttauriasset-x86_64.so \
+      7e94585bd146e20022df4fee574f10967840bae9ded3b5099a13b182cdb0d2f8; \
     printf '\0\0\0' | dd of="$c/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" \
       bs=1 seek=8 count=3 conv=notrunc; \
     find "$c" -type f | sort | xargs sha256sum > /root/tauri-helpers.sha256
