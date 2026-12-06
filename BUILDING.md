@@ -38,32 +38,49 @@ yarn tauri build --target universal-apple-darwin
 
 Output: `src-tauri/target/<target>/release/bundle/`
 
-### Swift/WKWebView build (Option B — macOS only via Xcode)
+### Swift/WKWebView build (Option B — macOS only)
 
 ```bash
-# Build frontend + copy assets + build Swift app (universal binary)
-./scripts/build-swift-app.sh
+./scripts/build-swift-app.sh            # universal .app (ad-hoc signed, for local use)
+./scripts/build-swift-app.sh --release  # Developer ID signed + notarized DMG
+./scripts/build-swift-app.sh --debug    # debug build, native arch
+```
 
-# Debug build (native arch, faster)
-./scripts/build-swift-app.sh --debug
+Outputs: `dist-macos/swift/Hunting Map Generator (Swift).app`, and with `--release` `dist-macos/Hunting-Map-Generator-<version>-macos-swift.dmg`.
 
-# Open in Xcode (run with Cmd+R; select HuntingMapGenerator scheme, My Mac destination)
+**Working in Xcode.** There is no `.xcodeproj`; the Swift app is a Swift package. Open it with
+
+```bash
 open swift-app/Package.swift
 ```
 
-> **Important:** run the build script (or `yarn build && cp -r dist/ swift-app/Sources/HuntingMapGenerator/Resources/dist/`) before `Cmd+R` in Xcode. Xcode builds the Swift code only; it does not rebuild the React frontend.
-
-Output: `swift-app/.build/apple/Products/Release/HuntingMapGenerator`
+pick the `HuntingMapGenerator` scheme and **My Mac**, and run with ⌘R. Run `./scripts/build-swift-app.sh --debug` (or `yarn build`) first: Xcode compiles only the Swift code, and the debug build serves the frontend from `swift-app/Sources/HuntingMapGenerator/Resources/dist`. Xcode can run and debug the package but cannot archive it into a distributable app — a package builds a bare executable, not an app bundle. Signed builds come from `build-swift-app.sh --release`, which assembles the bundle, signs it with your Developer ID certificate and notarizes it (no Xcode signing settings involved).
 
 ---
 
 ## macOS Code Signing and Notarization
 
-For distribution outside the Mac App Store:
+macOS releases are signed with a **Developer ID Application** certificate, use the hardened runtime, and are notarized by Apple, so they open without Gatekeeper warnings. Both apps run in the **App Sandbox** (entitlements: `src-tauri/entitlements.plist`, `swift-app/App.entitlements`).
 
-1. **Signing identity** — set `signingIdentity` in `src-tauri/tauri.conf.json` to your Developer ID Application certificate name (from Keychain Access).
-2. **Notarization** — use `./scripts/sign-and-notarize.sh` after building. Requires `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_PASSWORD` environment variables set to an App-Specific Password.
-3. **Stapling** — the script runs `xcrun stapler staple` automatically.
+One-time setup:
+
+1. The Developer ID Application certificate must be in your login keychain (`security find-identity -v -p codesigning` lists it). With exactly one, the scripts find it; otherwise set `APPLE_SIGNING_IDENTITY`.
+2. Create an app-specific password at [account.apple.com](https://account.apple.com) → Sign-In and Security → App-Specific Passwords, then store it in a notarytool keychain profile (it prompts for the password, which never touches a file):
+   ```bash
+   xcrun notarytool store-credentials mapgen-notary --apple-id you@example.com --team-id TEAMID
+   ```
+3. `cp .env.signing.example .env.signing` (git-ignored) and keep `NOTARY_PROFILE=mapgen-notary`.
+
+Then:
+
+```bash
+./scripts/build-release.sh            # Tauri app → dist-macos/Hunting-Map-Generator-<version>-macos-universal.dmg
+./scripts/build-swift-app.sh --release
+```
+
+`scripts/sign-and-notarize.sh` signs inside-out with a secure timestamp, notarizes and staples the app, builds the DMG (with an Applications link), signs, notarizes and staples that too, then runs a Gatekeeper (`spctl`) check. A rejected submission prints Apple's log. `./scripts/build-release.sh --unsigned` builds an unsigned DMG for local testing.
+
+Both build scripts refuse to finish if the binary still contains your home folder path (rustc and swiftc embed source paths; the scripts remap them).
 
 Minimum macOS target is **12.0** (set in `tauri.conf.json` and `Package.swift`). The Swift build requires macOS 12 for `actor`/`Task`, and the frontend is compiled for Safari 15, so 12.0 is the real floor. Mac Pro 6,1 tops out at Monterey 12.7, which satisfies this — test there or on a VM before distributing.
 
@@ -82,6 +99,8 @@ Targets **x86_64 Ubuntu 22.04+**, with a Flatpak for other distributions.
 ```
 
 It builds the committed `HEAD` (via `git archive`), not uncommitted changes. On Apple Silicon give Docker Rosetta x86_64 emulation, e.g. `colima start --vm-type vz --vz-rosetta`; under plain QEMU the Rust build is very slow. The container runs `--privileged` because `flatpak-builder` sandboxes its build steps with bubblewrap. Cargo downloads and build output, the Yarn cache and the Flatpak runtime are kept in Docker volumes (`mapgen-*`), so rebuilds are much faster. Remove them with `docker volume rm mapgen-cargo-registry mapgen-cargo-target mapgen-yarn-cache mapgen-flatpak`.
+
+Everything the image downloads is pinned: the Ubuntu base image by digest, and Node, `rustup-init`, the Rust toolchain and the four AppImage helpers Tauri's bundler uses (linuxdeploy and its GTK, GStreamer and AppImage plugins) by exact version and SHA-256, in `scripts/linux/Dockerfile`. A changed upstream file fails the build. After the build the script checks that the bundler used the pinned helpers instead of downloading fresh ones. To update a pin, change the version and its checksum together.
 
 **On Ubuntu directly:**
 
@@ -219,8 +238,19 @@ The `file` value is the filename without `.json`. That's it — the app will sho
 
 ## Project Data Layout
 
+The data folder is `com.huntingmapgenerator.app` inside:
+
+| Build | Location |
+|---|---|
+| macOS, Tauri (0.0.6+, sandboxed) | `~/Library/Containers/com.huntingmapgenerator.app/Data/Library/Application Support/` |
+| macOS, Swift (sandboxed) | `~/Library/Containers/com.huntingmapgenerator.swift/Data/Library/Application Support/` |
+| macOS before 0.0.6 | `~/Library/Application Support/` |
+| Linux deb/rpm/AppImage | `~/.local/share/` |
+| Linux Flatpak | `~/.var/app/com.huntingmapgenerator.app/data/` |
+| Windows | `%APPDATA%\` |
+
 ```
-~/Library/Application Support/com.huntingmapgenerator.app/
+com.huntingmapgenerator.app/
   projects/
     <uuid>/
       project.json          Human-readable project settings

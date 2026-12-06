@@ -14,9 +14,9 @@ This repo ships **two independent native shells** around the same React/TypeScri
 | Backend language | Rust | Swift, via `WKScriptMessageHandler` |
 | Platforms | macOS, Windows, Linux | macOS only |
 | Build | `yarn tauri build` | `./scripts/build-swift-app.sh` or Xcode |
-| Status | Primary, actively built/released | Alternate native shell; signing not yet configured |
+| Status | Primary, actively built/released | Alternate native shell; builds a signed app (`--release`), not in releases yet |
 
-Both talk to the same frontend through the same IPC surface (`src/lib/ipc.ts`), which detects at runtime which shell it's running in. `project.json` and the on-disk data layout are shared, so a project is portable between the two.
+Both talk to the same frontend through the same IPC surface (`src/lib/ipc.ts`), which detects at runtime which shell it's running in. `project.json` and the on-disk data layout are the same, so a project exported as a `.huntmap` file opens in either. On macOS each app is sandboxed and keeps its own data.
 
 Default to the **Tauri build** unless you specifically need the Swift shell — it's the one with working release packaging today. See [swift-app/README.md](swift-app/README.md) for the Swift build's architecture and Xcode setup.
 
@@ -69,7 +69,18 @@ The packages are **not signed**. Build them yourself from source with `./scripts
 
 ## Installing on macOS
 
-Download the universal `.dmg` (Apple Silicon and Intel, macOS 12+) from the release tagged `macos`. It's unsigned, so right-click the app → **Open** on first launch.
+macOS 12 or later, Apple Silicon or Intel.
+
+1. Download `Hunting-Map-Generator-<version>-macos-universal.dmg` from the latest [macOS release](https://github.com/scotCW/MapGen/releases) (tagged `macos`).
+2. Open it and drag **Hunting Map Generator** into **Applications**.
+
+From 0.0.6 the app is **signed with a Developer ID and notarized by Apple**, so it opens normally. (Releases before 0.0.6 were unsigned and needed right-click → **Open** the first time.)
+
+The app runs in the macOS **App Sandbox**: it can reach the internet and the files and folders you choose in an open or save dialog, and nothing else.
+
+**Where your data lives:** `~/Library/Containers/com.huntingmapgenerator.app/Data/Library/Application Support/com.huntingmapgenerator.app/`. **Upgrading from 0.0.5.1 or earlier:** those versions kept data in `~/Library/Application Support/com.huntingmapgenerator.app/`, which the sandboxed app can't see, so it starts empty. Projects can be brought across one at a time: open the old version, export each project as a `.huntmap` file (Projects screen), then import it in 0.0.6. County data has to be downloaded again.
+
+**Uninstall:** drag the app to the Trash. To remove your data too, delete the folder above.
 
 ## Development
 

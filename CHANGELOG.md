@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.0.6] - 2026-12-05
+
+Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows build may be added to this release later. Security hardening, a signed macOS app, and a fix that makes downloaded layers actually work.
+
+### ⚠️ Breaking — macOS
+- **The macOS app is now sandboxed, so it starts with no data.** 0.0.5.1 and earlier kept projects and downloads in `~/Library/Application Support/com.huntingmapgenerator.app/`; the sandboxed app uses its own container and can't see that folder. To bring projects across, export each one as a `.huntmap` from the old version and import it in 0.0.6. County data must be downloaded again. (A custom data location set in `settings.json` is also no longer reachable.)
+
+### Fixed
+- **Downloaded layers never showed as downloaded, so they never drew** (0.0.5–0.0.5.1). The backend sent the download manifest, download progress and disk usage in snake_case while the UI reads camelCase, so the Data screen listed nothing as downloaded, showed a blank progress line and 0 bytes used. Existing snake_case `manifest.json` files still load.
+
+### Security
+- **Signed and notarized macOS app** (Developer ID, hardened runtime). `scripts/sign-and-notarize.sh` now uses a notarytool keychain profile, so the app-specific password is no longer on the command line or in a file, and checks the result with Gatekeeper.
+- **App Sandbox** on macOS: network access plus files and folders the user picks in a dialog. The always-on Downloads-folder access was removed.
+- **Content Security Policy** (it was off): only the app's own scripts run, and the page can reach only the USGS basemap, Census TIGERweb and OpenStreetMap Nominatim.
+- **Navigation lock**: the window can no longer navigate to any page but the app's own, so a remote page can never get the app's commands.
+- **Ids that become file paths** (projects, snapshots, presets, states, layers) are validated, so `..` or path separators can't reach files outside the data folder.
+- **Exports always end in `.pdf`**, so a crafted file name can't write e.g. a Linux autostart entry into a chosen folder.
+- **Reveal in Finder/Files/Explorer** only accepts an existing absolute path and uses the system API instead of running `open`, `xdg-open` or `explorer`.
+- Removed the unused shell plugin and the frontend's opener and SQL-write permissions.
+- **Linux build pins**: the Ubuntu image by digest, and Node, rustup, the Rust toolchain and the AppImage helpers by version and SHA-256. CI actions are pinned to commit SHAs.
+- Release binaries no longer contain the builder's home folder path, and the build scripts check for it.
+- Tauri 2.12→2.13 moves the Linux GTK bindings from glib 0.18 to 0.22, fixing the glib advisory (Dependabot alert #1). `cookie` 0.18.3 (#45) uses OS-generated nonces for private cookies.
+
+### Swift build
+- At parity with the Tauri app: `read_layer_data`, ArcGIS paging, multi-source layers (`additionalDownloadUrls`), byte-level download progress, a 90-second stall timeout, and default project fields for older `project.json` files (a missing `settingsGeneration` made every save fail). The SQLite catalog check now runs only under Tauri.
+- Builds a proper `.app` (`scripts/build-swift-app.sh`) and a signed, notarized DMG (`--release`); same sandbox, CSP and navigation lock as the Tauri app; its own bundle id (`com.huntingmapgenerator.swift`).
+- The scheme handler refuses paths outside `dist/` and no longer sends a wildcard CORS header; `save_export` sanitises file names like the Rust version.
+
+### Dependencies
+- `@tauri-apps/api`/`cli` 2.13.0, `tauri` 2.13.0 and plugins to match, `maplibre-gl` 6.20.0, `vite` 8.4.0, `@types/react` 19.3.3 (#44); `cookie` 0.18.3 (#45).
+
 ## [0.0.5.1] - 2026-10-26
 
 Prerelease — **macOS and Linux only** (see the `macos` and `linux` tags; there is no Windows build of this release, so the `windows` tag stays on 0.0.5). Dependency update; no app behaviour changes beyond what the upgraded libraries bring.
