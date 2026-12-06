@@ -284,3 +284,34 @@ mod settings_tests {
         assert_eq!(back.snapshot_retention, 5);
     }
 }
+
+/// Ids from the frontend (project, snapshot, preset, state, layer) become path
+/// components. Every real id is a UUID or a short slug, so refuse anything
+/// else — in particular `..` and path separators, which could otherwise reach
+/// files outside the app's data directory.
+pub fn check_id(id: &str) -> Result<(), String> {
+    let ok = !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("Invalid id: {id:?}"))
+    }
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::check_id;
+
+    #[test]
+    fn accepts_real_ids_and_rejects_paths() {
+        assert!(check_id("0f8fad5b-d9cb-469f-a165-70867728950e").is_ok());
+        assert!(check_id("co_swa").is_ok());
+        for bad in ["", "..", "../x", "a/b", "a\\b", "a.json", "/etc"] {
+            assert!(check_id(bad).is_err(), "{bad} accepted");
+        }
+    }
+}

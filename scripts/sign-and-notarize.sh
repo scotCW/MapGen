@@ -1,135 +1,101 @@
 #!/usr/bin/env bash
+#
+# Signs a macOS .app with a Developer ID certificate (hardened runtime),
+# notarizes it, staples the ticket, and packages it as a signed, notarized
+# DMG. Used for both the Tauri and the Swift build.
+#
+#   scripts/sign-and-notarize.sh <path/to/App.app> <path/to/output.dmg> [entitlements.plist]
+#
+# Signing identity: $APPLE_SIGNING_IDENTITY, or else the one
+# "Developer ID Application" certificate in the keychain.
+#
+# Notarization credentials, in order of preference:
+#   1. $NOTARY_PROFILE — a keychain profile made once with
+#        xcrun notarytool store-credentials <name> --apple-id <id> --team-id <team>
+#      (it prompts for the app-specific password and keeps it in the keychain)
+#   2. $APPLE_ID + $APPLE_TEAM_ID + $APPLE_APP_SPECIFIC_PASSWORD
 set -euo pipefail
 
-REQUIRED_VARS=(
-  APPLE_SIGNING_IDENTITY
-  APPLE_ID
-  APPLE_APP_SPECIFIC_PASSWORD
-  APPLE_TEAM_ID
-)
+[[ $# -ge 2 ]] || { echo "usage: $0 <App.app> <output.dmg> [entitlements.plist]" >&2; exit 2; }
+APP_PATH="${1%/}"
+DMG_PATH="$2"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENTITLEMENTS="${3:-$SCRIPT_DIR/../src-tauri/entitlements.plist}"
+VOLNAME="Hunting Map Generator"
 
-for var in "${REQUIRED_VARS[@]}"; do
-  if [[ -z "${!var:-}" ]]; then
-    echo "ERROR: $var is not set. Copy .env.signing.example to .env.signing and fill it in." >&2
+[[ -d "$APP_PATH" ]] || { echo "ERROR: not an app bundle: $APP_PATH" >&2; exit 1; }
+[[ -f "$ENTITLEMENTS" ]] || { echo "ERROR: entitlements not found: $ENTITLEMENTS" >&2; exit 1; }
+
+if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+  ids=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | tr -d '"' | sort -u || true)
+  if [[ $(printf '%s\n' "$ids" | grep -c . || true) -ne 1 ]]; then
+    echo "ERROR: set APPLE_SIGNING_IDENTITY — found these Developer ID identities:" >&2
+    printf '  %s\n' "$ids" >&2
     exit 1
   fi
-done
+  APPLE_SIGNING_IDENTITY="$ids"
+fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-ENTITLEMENTS="$REPO_ROOT/src-tauri/entitlements.plist"
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+  NOTARY_AUTH=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD")
+else
+  echo "ERROR: set NOTARY_PROFILE (recommended) or APPLE_ID, APPLE_TEAM_ID and" >&2
+  echo "       APPLE_APP_SPECIFIC_PASSWORD. See .env.signing.example." >&2
+  exit 1
+fi
 
-locate_app() {
-  local candidates=(
-    "$REPO_ROOT/src-tauri/target/universal-apple-darwin/release/bundle/macos/Hunting Map Generator.app"
-    "$REPO_ROOT/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Hunting Map Generator.app"
-    "$REPO_ROOT/src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Hunting Map Generator.app"
-    "$REPO_ROOT/src-tauri/target/release/bundle/macos/Hunting Map Generator.app"
-  )
-  for c in "${candidates[@]}"; do
-    [[ -d "$c" ]] && { echo "$c"; return 0; }
-  done
-  return 1
+notarize() {
+  local out
+  out=$(xcrun notarytool submit "$1" "${NOTARY_AUTH[@]}" --wait 2>&1) || true
+  echo "$out"
+  if ! grep -q 'status: Accepted' <<<"$out"; then
+    local id
+    id=$(grep -m1 -oE 'id: [0-9a-f-]{36}' <<<"$out" | cut -d' ' -f2 || true)
+    [[ -n "$id" ]] && xcrun notarytool log "$id" "${NOTARY_AUTH[@]}" || true
+    echo "ERROR: notarization of $1 was not accepted" >&2
+    exit 1
+  fi
 }
 
-if [[ $# -ge 1 ]]; then
-  APP_PATH="$1"
-else
-  echo "==> No .app path given, searching src-tauri/target/ ..."
-  if ! APP_PATH="$(locate_app)"; then
-    echo "ERROR: Could not find a built .app. Pass it as argument or build first." >&2
-    exit 1
-  fi
-fi
+sign() {
+  codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$@"
+}
 
-[[ -d "$APP_PATH" ]] || { echo "ERROR: Not a directory: $APP_PATH" >&2; exit 1; }
+echo "==> Signing as: $APPLE_SIGNING_IDENTITY"
+echo "==> App        : $APP_PATH"
 
-OUTPUT_DIR="${OUTPUT_DIR:-$HOME/Desktop}"
-APP_NAME="$(basename "$APP_PATH" .app)"
-DMG_PATH="$OUTPUT_DIR/${APP_NAME}.dmg"
-ZIP_PATH="$(mktemp -d)/notarize-upload.zip"
+# Nested code first (inside-out); then the app itself with its entitlements.
+while IFS= read -r -d '' f; do
+  sign "$f"
+done < <(find "$APP_PATH/Contents" \( -name '*.dylib' -o -name '*.so' -o -name '*.framework' -o -name '*.xpc' \) -prune -print0)
+sign --entitlements "$ENTITLEMENTS" "$APP_PATH"
+codesign --verify --strict --deep --verbose=2 "$APP_PATH"
 
-echo "==> App path     : $APP_PATH"
-echo "==> Output DMG   : $DMG_PATH"
-echo "==> Entitlements : $ENTITLEMENTS"
-echo ""
-
-echo "==> Step 1: Sign nested dylibs and frameworks (bottom-up)"
-while IFS= read -r -d '' binary; do
-  codesign \
-    --force \
-    --options runtime \
-    --sign "$APPLE_SIGNING_IDENTITY" \
-    --entitlements "$ENTITLEMENTS" \
-    "$binary"
-done < <(find "$APP_PATH" \( -name "*.dylib" -o -name "*.so" \) -print0)
-
-if [[ -d "$APP_PATH/Contents/Frameworks" ]]; then
-  find "$APP_PATH/Contents/Frameworks" -maxdepth 1 -mindepth 1 | while read -r fw; do
-    codesign \
-      --deep \
-      --force \
-      --options runtime \
-      --sign "$APPLE_SIGNING_IDENTITY" \
-      --entitlements "$ENTITLEMENTS" \
-      "$fw"
-  done
-fi
-
-echo "==> Step 2: Sign outer .app bundle"
-codesign \
-  --deep \
-  --force \
-  --options runtime \
-  --sign "$APPLE_SIGNING_IDENTITY" \
-  --entitlements "$ENTITLEMENTS" \
-  "$APP_PATH"
-
-echo "==> Step 3: Verify signature"
-codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-
-echo "==> Step 4: Create zip for notarization upload"
-ditto -c -k --rsrc --keepParent "$APP_PATH" "$ZIP_PATH"
-
-echo "==> Step 5: Submit to Apple notarization (this may take several minutes)"
-xcrun notarytool submit "$ZIP_PATH" \
-  --apple-id "$APPLE_ID" \
-  --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-  --team-id "$APPLE_TEAM_ID" \
-  --wait
-
-echo "==> Step 6: Staple notarization ticket to .app"
+echo "==> Notarizing the app (usually a few minutes)"
+ZIP="$(mktemp -d)/app.zip"
+ditto -c -k --keepParent "$APP_PATH" "$ZIP"
+notarize "$ZIP"
 xcrun stapler staple "$APP_PATH"
 
-echo "==> Step 7: Package as DMG"
-mkdir -p "$OUTPUT_DIR"
-hdiutil create \
-  -volname "Hunting Map Generator" \
-  -srcfolder "$APP_PATH" \
-  -ov \
-  -format UDZO \
-  "$DMG_PATH"
+echo "==> Building the DMG"
+STAGE="$(mktemp -d)"
+ditto "$APP_PATH" "$STAGE/$(basename "$APP_PATH")"
+ln -s /Applications "$STAGE/Applications"
+mkdir -p "$(dirname "$DMG_PATH")"
+rm -f "$DMG_PATH"
+hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+rm -rf "$STAGE"
+codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG_PATH"
 
-echo "==> Step 8: Sign the DMG"
-codesign \
-  --force \
-  --options runtime \
-  --sign "$APPLE_SIGNING_IDENTITY" \
-  "$DMG_PATH"
-
-echo "==> Step 9: Notarize the DMG"
-DMG_ZIP_PATH="$(mktemp -d)/notarize-dmg.zip"
-ditto -c -k --rsrc --keepParent "$DMG_PATH" "$DMG_ZIP_PATH"
-
-xcrun notarytool submit "$DMG_ZIP_PATH" \
-  --apple-id "$APPLE_ID" \
-  --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-  --team-id "$APPLE_TEAM_ID" \
-  --wait
-
-echo "==> Step 10: Staple notarization ticket to DMG"
+echo "==> Notarizing the DMG"
+notarize "$DMG_PATH"
 xcrun stapler staple "$DMG_PATH"
 
+echo "==> Gatekeeper check"
+spctl --assess --type execute --verbose=2 "$APP_PATH"
+spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH"
+
 echo ""
-echo "==> Done. Signed, notarized DMG:"
-echo "    $DMG_PATH"
+echo "==> Signed, notarized DMG: $DMG_PATH"

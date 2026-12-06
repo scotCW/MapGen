@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Hunting Map Generator",
-  "version": "0.0.5+1",
+  "version": "0.0.6",
   "identifier": "com.huntingmapgenerator.app",
   "build": {
     "frontendDist": "../dist",
@@ -12,6 +12,8 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "Hunting Map Generator",
         "width": 1280,
         "height": 800,
@@ -21,7 +23,18 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https://basemap.nationalmap.gov https://tigerweb.geo.census.gov https://nominatim.openstreetmap.org",
+        "connect-src": "'self' data: blob: https://basemap.nationalmap.gov https://tigerweb.geo.census.gov https://nominatim.openstreetmap.org",
+        "worker-src": "'self' blob:",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'"
+      }
     }
   },
   "bundle": {

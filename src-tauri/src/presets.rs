@@ -6,7 +6,7 @@ use tauri::AppHandle;
 use uuid::Uuid;
 
 use crate::projects::{FormatSettings, LayerSettings};
-use crate::storage::base_data_dir;
+use crate::storage::{base_data_dir, check_id};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -51,9 +51,10 @@ pub fn save_preset(
     let dir = presets_dir(&app)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    let project = crate::projects::read_project_json_pub(
-        &base_data_dir(&app)?.join("projects").join(&project_id),
-    )?;
+    let project = crate::projects::read_project_json_pub(&{
+        check_id(&project_id)?;
+        base_data_dir(&app)?.join("projects").join(&project_id)
+    })?;
 
     let id = Uuid::new_v4().to_string();
     let entry = PresetEntry {
@@ -95,6 +96,7 @@ pub fn list_presets(app: AppHandle) -> Result<Vec<PresetEntry>, String> {
 /// Applies a preset's format + layer settings to an existing project.
 #[tauri::command]
 pub fn apply_preset(app: AppHandle, project_id: String, preset_id: String) -> Result<(), String> {
+    check_id(&preset_id)?;
     let preset_path = presets_dir(&app)?.join(format!("{preset_id}.json"));
     let text = fs::read_to_string(&preset_path).map_err(|e| format!("Cannot read preset: {e}"))?;
     let preset: PresetEntry = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -111,6 +113,7 @@ pub fn apply_preset(app: AppHandle, project_id: String, preset_id: String) -> Re
 /// Permanently deletes a preset.
 #[tauri::command]
 pub fn delete_preset(app: AppHandle, preset_id: String) -> Result<(), String> {
+    check_id(&preset_id)?;
     let path = presets_dir(&app)?.join(format!("{preset_id}.json"));
     if path.exists() {
         fs::remove_file(&path).map_err(|e| e.to_string())?;

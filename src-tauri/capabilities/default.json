@@ -7,10 +7,7 @@
     "core:default",
     "core:webview:allow-set-webview-zoom",
     "dialog:allow-open",
-    "opener:default",
-    "shell:allow-open",
     "sql:allow-load",
-    "sql:allow-execute",
     "sql:allow-select",
     "sql:allow-close"
   ]

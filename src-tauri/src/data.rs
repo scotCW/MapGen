@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
 
-use crate::storage::base_data_dir;
+use crate::storage::{base_data_dir, check_id};
 
 // ─── Shared download state ───────────────────────────────────────────────────
 
@@ -94,6 +94,7 @@ pub struct DownloadItem {
 const STALE_DAYS: i64 = 90;
 
 fn state_data_dir(app: &AppHandle, state_id: &str) -> Result<PathBuf, String> {
+    check_id(state_id)?;
     let dir = base_data_dir(app)?
         .join("data")
         .join(state_id.to_lowercase());
@@ -287,6 +288,7 @@ async fn download_one(
     item: &DownloadItem,
     ds: &Arc<DownloadState>,
 ) -> Result<u64, String> {
+    check_id(&item.layer_id)?;
     let dir = state_data_dir(app, state_id)?;
     let dest = dir.join(format!("{}.geojson", item.layer_id));
     let tmp = dir.join(format!("{}.geojson.part", item.layer_id));
@@ -477,16 +479,7 @@ pub fn read_layer_data(
     state_id: String,
     layer_id: String,
 ) -> Result<tauri::ipc::Response, String> {
-    // Both ids become path components; refuse anything that could leave the
-    // state's data directory.
-    let safe = |s: &str| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    };
-    if !safe(&state_id) || !safe(&layer_id) {
-        return Err("Invalid layer id".into());
-    }
+    check_id(&layer_id)?;
     let dir = state_data_dir(&app, &state_id)?;
     let file = dir.join(format!("{}.geojson", layer_id));
     let bytes = std::fs::read(&file).map_err(|e| format!("{layer_id} is not downloaded ({e})"))?;
@@ -496,6 +489,7 @@ pub fn read_layer_data(
 /// Removes a downloaded layer's file and manifest entry.
 #[tauri::command]
 pub fn delete_layer_data(app: AppHandle, state_id: String, layer_id: String) -> Result<(), String> {
+    check_id(&layer_id)?;
     let dir = state_data_dir(&app, &state_id)?;
     let file = dir.join(format!("{}.geojson", layer_id));
     if file.exists() {

@@ -85,3 +85,4 @@ xcuserdata/
 
 # Linux packages built by scripts/build-linux-docker.sh
 dist-linux/
+dist-macos/

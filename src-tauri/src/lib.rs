@@ -7,6 +7,17 @@ mod storage;
 use std::sync::Arc;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+/// The app's own pages: `tauri://localhost` (macOS, Linux),
+/// `http(s)://tauri.localhost` (Windows), and the Vite dev server in debug builds.
+fn is_app_url(url: &tauri::Url) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => true,
+        ("http" | "https", Some("tauri.localhost")) => true,
+        ("http", Some("localhost")) => cfg!(debug_assertions) && url.port() == Some(1420),
+        _ => false,
+    }
+}
+
 pub fn run() {
     let migrations = vec![Migration {
         version: 1,
@@ -20,7 +31,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_shell::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations("sqlite:catalog.db", migrations)
@@ -32,6 +42,22 @@ pub fn run() {
                 .map_err(|e| format!("Storage init failed: {e}"))?;
             // Before the frontend opens catalog.db (which runs migrations).
             migrations::repair_catalog(app.handle());
+
+            // The main window is declared in tauri.conf.json with
+            // "create": false and built here, so it can refuse to navigate
+            // anywhere but the app's own pages: a remote page loaded into it
+            // would otherwise get the app's IPC commands.
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("no \"main\" window in tauri.conf.json")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_navigation(is_app_url)
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -75,4 +101,20 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hunting Map Generator");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_url;
+
+    #[test]
+    fn only_the_apps_own_pages_may_load() {
+        let ok = |s: &str| is_app_url(&s.parse().unwrap());
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("http://tauri.localhost/"));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("https://tauri.localhost.evil.com/"));
+        assert!(!ok("file:///etc/passwd"));
+        assert!(!ok("data:text/html,hi"));
+    }
 }

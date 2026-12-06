@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use uuid::Uuid;
 
-use crate::storage::base_data_dir;
+use crate::storage::{base_data_dir, check_id};
 
 // ---------------------------------------------------------------------------
 // Data types (serialised to project.json and returned to the frontend)
@@ -327,6 +327,7 @@ fn projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn project_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    check_id(id)?;
     projects_dir(app).map(|d| d.join(id))
 }
 
@@ -637,6 +638,7 @@ pub fn save_export(
     use std::io::Write as _;
 
     let base = base_data_dir(&app)?;
+    check_id(&project_id)?;
     let exports_dir = base.join("projects").join(&project_id).join("exports");
     fs::create_dir_all(&exports_dir)
         .map_err(|e| format!("Cannot create exports directory: {e}"))?;
@@ -653,6 +655,13 @@ pub fn save_export(
             }
         })
         .collect();
+    // Only ever write a PDF: the folder can be anywhere the user picked, so a
+    // name like "x.desktop" must not become an autostart entry or similar.
+    let safe_name = if safe_name.to_ascii_lowercase().ends_with(".pdf") {
+        safe_name
+    } else {
+        format!("{safe_name}.pdf")
+    };
 
     // Resolve destination folder — fall back to project exports/ if custom path is invalid
     let dest_dir = if let Some(ref folder) = output_folder {
@@ -698,39 +707,28 @@ pub fn get_export_history(
     project_id: String,
 ) -> Result<Vec<ExportHistoryEntry>, String> {
     let base = base_data_dir(&app)?;
+    check_id(&project_id)?;
     let exports_dir = base.join("projects").join(&project_id).join("exports");
     Ok(read_history(&exports_dir))
 }
 
 /// Opens the operating system's file manager at the item's location.
+///
+/// Only ever reveals an existing local file or folder (absolute, and
+/// canonicalised first). Uses the opener plugin's native call (NSWorkspace,
+/// the FileManager1 D-Bus interface, SHOpenFolderAndSelectItems) instead of
+/// spawning `open` / `xdg-open` / `explorer`, so no external program runs —
+/// which also keeps it working inside the macOS App Sandbox.
 #[tauri::command]
 pub fn reveal_in_finder(path: String) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .args(["-R", &path])
-            .spawn()
-            .map_err(|e| format!("Cannot reveal file: {e}"))?;
+    let p = Path::new(&path);
+    if !p.is_absolute() {
+        return Err("Cannot reveal a relative path".into());
     }
-    #[cfg(target_os = "linux")]
-    {
-        let dir = std::path::Path::new(&path)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.clone());
-        std::process::Command::new("xdg-open")
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| format!("Cannot open folder: {e}"))?;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path))
-            .spawn()
-            .map_err(|e| format!("Cannot reveal file: {e}"))?;
-    }
-    Ok(())
+    let p = p
+        .canonicalize()
+        .map_err(|e| format!("Cannot reveal {path}: {e}"))?;
+    tauri_plugin_opener::reveal_item_in_dir(&p).map_err(|e| format!("Cannot reveal file: {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -866,6 +864,7 @@ pub fn restore_snapshot(
     snapshot_id: String,
 ) -> Result<(), String> {
     let dir = project_dir(&app, &project_id)?;
+    check_id(&snapshot_id)?;
     let snap_path = snap_dir(&dir).join(format!("{snapshot_id}.json"));
     let text = fs::read_to_string(&snap_path).map_err(|e| format!("Cannot read snapshot: {e}"))?;
     let snap: SnapshotFile = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -893,6 +892,7 @@ pub fn delete_snapshot(
     snapshot_id: String,
 ) -> Result<(), String> {
     let dir = project_dir(&app, &project_id)?;
+    check_id(&snapshot_id)?;
     let path = snap_dir(&dir).join(format!("{snapshot_id}.json"));
     if path.exists() {
         fs::remove_file(&path).map_err(|e| e.to_string())?;
