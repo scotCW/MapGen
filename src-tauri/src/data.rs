@@ -9,6 +9,7 @@ use crate::storage::base_data_dir;
 // ─── Shared download state ───────────────────────────────────────────────────
 
 #[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct DownloadProgressState {
     pub active: bool,
     pub current_layer_id: String,
@@ -44,13 +45,23 @@ impl Default for DownloadState {
 
 // ─── Manifest types ──────────────────────────────────────────────────────────
 
+/// Sent to the frontend and stored in each state's `manifest.json` in
+/// camelCase, as `src/types/data.ts` expects. Builds up to 0.0.5.1 wrote (and
+/// sent) snake_case, so the old names are still accepted when reading.
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct LayerManifestEntry {
+    #[serde(alias = "layer_id")]
     pub layer_id: String,
+    #[serde(alias = "layer_name")]
     pub layer_name: String,
+    #[serde(alias = "downloaded_at")]
     pub downloaded_at: String,
+    #[serde(alias = "size_bytes")]
     pub size_bytes: u64,
+    #[serde(alias = "source_url")]
     pub source_url: String,
+    #[serde(alias = "is_stale", default)]
     pub is_stale: bool,
 }
 
@@ -60,6 +71,7 @@ pub struct LayerManifest {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DataDiskUsage {
     pub total_bytes: u64,
     pub data_dir: String,
@@ -529,6 +541,61 @@ mod tests {
             items[0].additional_download_urls,
             vec!["https://b".to_string()]
         );
+    }
+
+    /// The frontend reads these in camelCase; before 0.0.6 they went out in
+    /// snake_case, so the Data screen saw no downloaded layers, a blank
+    /// progress line and 0 bytes used, and downloaded layers never drew.
+    #[test]
+    fn responses_are_camel_case() {
+        let entry = LayerManifestEntry {
+            layer_id: "co_swa".into(),
+            layer_name: "SWA".into(),
+            downloaded_at: "2026-01-01T00:00:00Z".into(),
+            size_bytes: 5,
+            source_url: "https://x".into(),
+            is_stale: false,
+        };
+        let v = serde_json::to_value(&entry).unwrap();
+        for k in [
+            "layerId",
+            "layerName",
+            "downloadedAt",
+            "sizeBytes",
+            "sourceUrl",
+            "isStale",
+        ] {
+            assert!(v.get(k).is_some(), "missing {k}");
+        }
+        let p = serde_json::to_value(DownloadProgressState::default()).unwrap();
+        for k in [
+            "currentLayerId",
+            "currentLayerName",
+            "overallCompleted",
+            "overallTotal",
+            "currentBytes",
+            "currentTotalBytes",
+            "phase",
+        ] {
+            assert!(p.get(k).is_some(), "missing {k}");
+        }
+        let d = serde_json::to_value(DataDiskUsage {
+            total_bytes: 1,
+            data_dir: "d".into(),
+        })
+        .unwrap();
+        assert!(d.get("totalBytes").is_some() && d.get("dataDir").is_some());
+    }
+
+    /// manifest.json files written by 0.0.5.x use snake_case and must still load.
+    #[test]
+    fn reads_old_snake_case_manifests() {
+        let old = r#"{"layers":[{"layer_id":"a","layer_name":"A","downloaded_at":"2026-01-01T00:00:00Z","size_bytes":3,"source_url":"u","is_stale":false}]}"#;
+        let m: LayerManifest = serde_json::from_str(old).unwrap();
+        assert_eq!(m.layers[0].layer_id, "a");
+        let new = r#"{"layers":[{"layerId":"b","layerName":"B","downloadedAt":"x","sizeBytes":1,"sourceUrl":"u","isStale":true}]}"#;
+        let m: LayerManifest = serde_json::from_str(new).unwrap();
+        assert_eq!(m.layers[0].layer_id, "b");
     }
 
     #[test]
