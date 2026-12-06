@@ -76,6 +76,13 @@ if ($rustHost -notmatch "msvc") {
   Write-Warning "  rustup default stable-x86_64-pc-windows-msvc"
 }
 
+# Keep the build machine's paths (user profile, checkout) out of the binary:
+# rustc embeds crate source paths, and the cargo registry lives under the
+# user profile, which names the Windows account. The last matching prefix
+# wins, so the checkout goes last. (Cargo's trim-paths is still unstable.)
+$repoRoot = (Resolve-Path "$PSScriptRoot\..").Path
+$env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$env:USERPROFILE=~ --remap-path-prefix=$repoRoot=."
+
 Write-Host "==> Building frontend + Tauri bundle" -ForegroundColor Cyan
 # `tauri build` runs the frontend build itself via beforeBuildCommand.
 if (Get-Command yarn -ErrorAction SilentlyContinue) {
