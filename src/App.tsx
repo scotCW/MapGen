@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "./lib/ipc";
 import { hasModKey } from "./lib/platform";
 import { initDisplaySettings } from "./lib/appSettings";
-import Database from "@tauri-apps/plugin-sql";
 import { AppHeader } from "./components/AppHeader";
 import { SettingsModal } from "./components/SettingsModal";
 import { DataScreen } from "./screens/DataScreen";
@@ -55,9 +54,14 @@ export default function App() {
     (async () => {
       try {
         const dataDir = await invoke<string>("get_data_dir");
-        const db = await Database.load("sqlite:catalog.db");
-        await db.select("SELECT key FROM settings LIMIT 1");
-        await db.close();
+        // The SQLite catalog exists only in the Tauri build (its SQL plugin
+        // runs the migrations); the Swift build keeps everything in files.
+        if ((window as any).__TAURI_INTERNALS__) {
+          const { default: Database } = await import("@tauri-apps/plugin-sql");
+          const db = await Database.load("sqlite:catalog.db");
+          await db.select("SELECT key FROM settings LIMIT 1");
+          await db.close();
+        }
         setStorage({ dataDir, dbReady: true });
       } catch (err) {
         setStorageError(String(err));

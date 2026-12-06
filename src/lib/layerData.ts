@@ -62,9 +62,17 @@ export function loadLayerData(stateId: string, entry: LayerManifestEntry): Promi
   const key = `${stateId}/${entry.layerId}@${entry.downloadedAt}`;
   let p = cache.get(key);
   if (!p) {
-    p = invoke<ArrayBuffer | number[]>("read_layer_data", { stateId, layerId: entry.layerId }).then((raw) => {
-      const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw);
-      return JSON.parse(new TextDecoder().decode(bytes)) as GeoJSON.FeatureCollection;
+    // Tauri sends the file as raw bytes; the Swift build's bridge delivers
+    // it already parsed.
+    p = invoke<ArrayBuffer | number[] | GeoJSON.FeatureCollection>("read_layer_data", {
+      stateId,
+      layerId: entry.layerId,
+    }).then((raw) => {
+      if (raw instanceof ArrayBuffer || Array.isArray(raw)) {
+        const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw);
+        return JSON.parse(new TextDecoder().decode(bytes)) as GeoJSON.FeatureCollection;
+      }
+      return raw;
     });
     // A failed read shouldn't be cached forever.
     p.catch(() => cache.delete(key));

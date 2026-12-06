@@ -2,15 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.huntingmapgenerator.app</string>
+  <!-- Its own id, so it can be installed next to the Tauri app. Each is
+       sandboxed, so each keeps its data in its own container. -->
+  <key>CFBundleIdentifier</key><string>com.huntingmapgenerator.swift</string>
   <key>CFBundleName</key><string>Hunting Map Generator</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDisplayName</key><string>Hunting Map Generator</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <!-- Both versions are set from src-tauri/tauri.conf.json by build-swift-app.sh. -->
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>CFBundleVersion</key><string>0.0.0</string>
   <key>CFBundleExecutable</key><string>HuntingMapGenerator</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSMainNibFile</key><string></string>
-  <key>LSMinimumSystemVersion</key><string>10.13</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.reference</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Released into the public domain (The Unlicense).</string>
 </dict>
 </plist>

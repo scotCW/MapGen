@@ -24,9 +24,16 @@ class MapGenSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
 
-        // Strip the leading "/" and append to the base URL safely.
+        // Strip the leading "/" and resolve against dist/, refusing anything
+        // that ends up outside it ("..", or a symlink pointing elsewhere).
         let relative = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let fileURL  = distBase.appendingPathComponent(relative)
+        let root     = distBase.standardizedFileURL.resolvingSymlinksInPath()
+        let fileURL  = root.appendingPathComponent(relative)
+            .standardizedFileURL.resolvingSymlinksInPath()
+        guard fileURL.path.hasPrefix(root.path + "/") else {
+            fail(urlSchemeTask, status: 403, message: "Forbidden")
+            return
+        }
 
         guard
             FileManager.default.fileExists(atPath: fileURL.path),
@@ -44,8 +51,7 @@ class MapGenSchemeHandler: NSObject, WKURLSchemeHandler {
             headerFields: [
                 "Content-Type":   mime,
                 "Content-Length": "\(data.count)",
-                // Permit scripts on this origin to call the WebKit bridge.
-                "Access-Control-Allow-Origin": "*",
+                "Content-Security-Policy": MapGenSchemeHandler.contentSecurityPolicy,
             ]
         )!
 
@@ -60,12 +66,33 @@ class MapGenSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: - Helpers
 
-    /// Resolves the `Resources/dist` directory inside the SPM resource bundle.
+    /// Same policy as the Tauri build's `app.security.csp`: the app's own
+    /// scripts only, with network access limited to the public map and data
+    /// services it uses.
+    static let contentSecurityPolicy = WebPolicy.csp
+
+    /// Finds the frontend build (`dist/`):
+    /// - in a packaged app: `HuntingMapGenerator.app/Contents/Resources/dist`
+    /// - in a `swift build` / `swift run` tree: `dist/` next to the executable
+    ///   (scripts/build-swift-app.sh puts it there).
+    ///
+    /// SPM's `Bundle.module` isn't used: its generated accessor embeds the
+    /// absolute build path (and so the builder's home folder) in the binary.
     private func distDirectory() -> URL? {
-        // Bundle.module is synthesised by SPM when resources are declared in
-        // Package.swift.  For swift build output the bundle sits next to the
-        // executable; for Xcode it is inside the .app bundle.
-        Bundle.module.resourceURL?.appendingPathComponent("Resources/dist")
+        let fm = FileManager.default
+        var candidates: [URL] = []
+        if let res = Bundle.main.resourceURL { candidates.append(res.appendingPathComponent("dist")) }
+        if let exe = Bundle.main.executableURL {
+            candidates.append(exe.deletingLastPathComponent().appendingPathComponent("dist"))
+        }
+        #if DEBUG
+        // Run from Xcode (binary in DerivedData): use the source tree's copy,
+        // which build-swift-app.sh refreshes. Debug builds only, so release
+        // binaries don't embed this path.
+        candidates.append(URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().appendingPathComponent("Resources/dist"))
+        #endif
+        return candidates.first { fm.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
     }
 
     private func fail(_ task: WKURLSchemeTask, status: Int, message: String) {

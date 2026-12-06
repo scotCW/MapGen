@@ -101,6 +101,7 @@ enum Projects {
     }
 
     static func projectDir(id: String) throws -> URL {
+        try DataStore.validateId(id)
         return try projectsDir().appendingPathComponent(id)
     }
 
@@ -127,6 +128,17 @@ enum Projects {
         "enabledLayers": [Any](),
         "layerOpacities": [String: Any](),
     ]
+
+    static let defaultArea: [String: Any] = ["centerLng": -105.7, "centerLat": 39.0]
+
+    /// Every element prints by default, as in the Rust MapElements::default().
+    static let defaultElements: [String: Any] = Dictionary(uniqueKeysWithValues: [
+        "titleBlock", "sheetReference", "neatline", "gridLines", "coordinateLabels",
+        "compassRose", "scaleBar", "ratioScale", "legend", "indexInset",
+        "edgeMatchMarkers", "overviewSheet", "disclaimer",
+    ].map { ($0, true as Any) })
+
+    static let defaultNotesSettings: [String: Any] = ["printOnOverview": false, "printedFontSize": 8]
 
     // MARK: - JSON helpers
 
@@ -321,9 +333,17 @@ enum Projects {
     static func getProject(id: String) throws -> [String: Any] {
         let dir = try projectDir(id: id)
         var dict = try readRawProjectJSON(dir: dir)
-        // Ensure format and layers are present (backwards-compat for old files)
+        // Fill what older project.json files lack, as the Rust ProjectMeta's
+        // #[serde(default)] fields do. settingsGeneration matters most: the
+        // frontend echoes it back as expectedGeneration on every save, and a
+        // missing one would make each save fail.
         if dict["format"] == nil { dict["format"] = defaultFormat }
         if dict["layers"] == nil { dict["layers"] = defaultLayers }
+        if dict["area"] == nil { dict["area"] = defaultArea }
+        if dict["elements"] == nil { dict["elements"] = defaultElements }
+        if dict["notes"] == nil { dict["notes"] = "" }
+        if dict["notesSettings"] == nil { dict["notesSettings"] = defaultNotesSettings }
+        if dict["settingsGeneration"] == nil { dict["settingsGeneration"] = 0 }
         return dict
     }
 

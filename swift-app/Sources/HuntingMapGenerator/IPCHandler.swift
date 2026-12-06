@@ -66,14 +66,18 @@ enum IPCHandler {
             return
         }
 
-        // reveal_in_finder also needs the main thread.
+        // reveal_in_finder also needs the main thread. Like the Rust command,
+        // it only ever reveals an existing local file or folder.
         if cmd == "reveal_in_finder" {
             DispatchQueue.main.async {
-                if let path = args["path"] as? String {
-                    NSWorkspace.shared.activateFileViewerSelecting(
-                        [URL(fileURLWithPath: path)]
-                    )
+                guard let path = args["path"] as? String, path.hasPrefix("/"),
+                      FileManager.default.fileExists(atPath: path) else {
+                    callJS(id: id, success: false,
+                           payload: "Cannot reveal a path that does not exist", webView: webView)
+                    return
                 }
+                let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+                NSWorkspace.shared.activateFileViewerSelecting([url])
                 callJS(id: id, success: true, payload: "null", webView: webView)
             }
             return
@@ -277,20 +281,22 @@ enum IPCHandler {
                 throw IPCError.missingArg("stateId")
             }
             let items = args["items"] as? [[String: Any]] ?? []
-            // async — fire and forget (progress polled separately)
-            Task { try? await Downloads.startDownload(stateId: stateId, items: items) }
+            // Wait only for the download to be accepted (or refused, e.g.
+            // "already in progress"); the download itself runs on in the
+            // background and its progress is polled separately.
+            try awaitSync { try await Downloads.startDownload(stateId: stateId, items: items) }
             return nil
+
+        case "read_layer_data":
+            guard let stateId = args["stateId"] as? String else { throw IPCError.missingArg("stateId") }
+            guard let layerId = args["layerId"] as? String else { throw IPCError.missingArg("layerId") }
+            // The file is already JSON; pass it through as-is rather than
+            // re-encoding tens of megabytes as a JSON string.
+            return RawJSON(text: try DataStore.readLayerData(stateId: stateId, layerId: layerId))
 
         case "get_download_progress":
             // Runs async but we need sync return — use a semaphore
-            let sema = DispatchSemaphore(value: 0)
-            var result: [String: Any] = [:]
-            Task {
-                result = await Downloads.getDownloadProgress()
-                sema.signal()
-            }
-            sema.wait()
-            return result
+            return try awaitSync { await Downloads.getDownloadProgress() }
 
         case "cancel_download":
             Task { await Downloads.cancelDownload() }
@@ -368,6 +374,19 @@ enum IPCHandler {
         }
     }
 
+    /// Runs async work from the (synchronous) dispatcher, which is already on
+    /// a background queue, and returns its result.
+    private static func awaitSync<T>(_ work: @escaping () async throws -> T) throws -> T {
+        let sema = DispatchSemaphore(value: 0)
+        var result: Result<T, Error>!
+        Task {
+            do { result = .success(try await work()) } catch { result = .failure(error) }
+            sema.signal()
+        }
+        sema.wait()
+        return try result.get()
+    }
+
     // MARK: - JS callback
 
     /// Converts any Swift value returned by a command into a JSON string.
@@ -375,6 +394,8 @@ enum IPCHandler {
     /// scalars (String, Int, Bool) are encoded manually.
     private static func encodeResult(_ value: Any) throws -> String {
         switch value {
+        case let raw as RawJSON:
+            return raw.text
         case let s as String:
             return "\"\(escapeForJSString(s))\""
         case let b as Bool:
@@ -436,6 +457,11 @@ enum IPCHandler {
         }
         return out
     }
+}
+
+/// A command result that is already JSON text (e.g. a GeoJSON file).
+struct RawJSON {
+    let text: String
 }
 
 // MARK: - Errors

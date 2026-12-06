@@ -54,6 +54,7 @@ enum Presets {
     // MARK: - Apply preset
 
     static func applyPreset(projectId: String, presetId: String) throws {
+        try DataStore.validateId(presetId)
         let presetPath = try presetsDir().appendingPathComponent("\(presetId).json")
         let data = try Data(contentsOf: presetPath)
         guard let preset = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -69,6 +70,7 @@ enum Presets {
     // MARK: - Delete preset
 
     static func deletePreset(presetId: String) throws {
+        try DataStore.validateId(presetId)
         let path = try presetsDir().appendingPathComponent("\(presetId).json")
         if FileManager.default.fileExists(atPath: path.path) {
             try FileManager.default.removeItem(at: path)

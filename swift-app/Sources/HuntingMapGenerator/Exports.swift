@@ -23,6 +23,7 @@ enum Exports {
     // MARK: - Directory helpers
 
     static func exportsDir(projectId: String) throws -> URL {
+        try DataStore.validateId(projectId)
         let base = try Storage.baseDataDir()
         return base
             .appendingPathComponent("projects")
@@ -53,25 +54,35 @@ enum Exports {
         let exDir = try exportsDir(projectId: projectId)
         let fm    = FileManager.default
 
-        // Resolve output folder — caller-supplied or project exports dir.
+        // Same rules as the Rust save_export: a plain file name (no path
+        // parts), always ending in .pdf, so the folder — which can be anywhere
+        // the user picked — only ever receives a PDF.
+        var safeName = String(filename.unicodeScalars.map { c -> Character in
+            (c.isASCII && (CharacterSet.alphanumerics.contains(c) || "-_.".unicodeScalars.contains(c)))
+                ? Character(c) : "_"
+        })
+        if !safeName.lowercased().hasSuffix(".pdf") { safeName += ".pdf" }
+
+        // Output folder: the caller's, if it is an existing folder; otherwise
+        // the project's exports folder.
+        var isDir: ObjCBool = false
         let destDir: URL
-        if let folder = outputFolder, !folder.isEmpty {
+        if let folder = outputFolder, !folder.isEmpty,
+           fm.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue {
             destDir = URL(fileURLWithPath: folder)
         } else {
             destDir = exDir
         }
+        try fm.createDirectory(at: exDir, withIntermediateDirectories: true)
 
-        try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
-        try fm.createDirectory(at: exDir,   withIntermediateDirectories: true)
-
-        let destFile = destDir.appendingPathComponent(filename)
+        let destFile = destDir.appendingPathComponent(safeName)
         try data.write(to: destFile, options: .atomic)
 
         let fileSize = (try? fm.attributesOfItem(atPath: destFile.path)[.size] as? Int) ?? data.count
 
         let entry = ExportHistoryEntry(
             id: UUID().uuidString.lowercased(),
-            filename: filename,
+            filename: safeName,
             path: destFile.path,
             date: nowISO(),
             dpi: dpi,

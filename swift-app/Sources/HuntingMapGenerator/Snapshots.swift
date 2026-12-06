@@ -89,6 +89,7 @@ enum Snapshots {
     // MARK: - Restore snapshot
 
     static func restoreSnapshot(projectId: String, snapshotId: String) throws {
+        try DataStore.validateId(snapshotId)
         let snapPath = try snapshotsDir(projectId: projectId).appendingPathComponent("\(snapshotId).json")
         let data = try Data(contentsOf: snapPath)
         guard let snap = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -110,6 +111,7 @@ enum Snapshots {
     // MARK: - Delete snapshot
 
     static func deleteSnapshot(projectId: String, snapshotId: String) throws {
+        try DataStore.validateId(snapshotId)
         let path = try snapshotsDir(projectId: projectId).appendingPathComponent("\(snapshotId).json")
         if FileManager.default.fileExists(atPath: path.path) {
             try FileManager.default.removeItem(at: path)

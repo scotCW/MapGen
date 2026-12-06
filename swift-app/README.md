@@ -32,46 +32,31 @@ The IPC abstraction in `src/lib/ipc.ts` auto-detects the runtime:
 | Swift/WKWebView | `window.webkit.messageHandlers.invoke` | `WKScriptMessageHandler` |
 | Browser dev | neither | rejects with a clear error |
 
-## Building from the command line
+## Building
 
 ```bash
-# From the repo root — builds Vite output then the Swift app (universal binary):
-./scripts/build-swift-app.sh
-
-# Debug build (native arch only, faster):
-./scripts/build-swift-app.sh --debug
+# From the repo root:
+./scripts/build-swift-app.sh            # universal .app, ad-hoc signed (local use)
+./scripts/build-swift-app.sh --release  # Developer ID signed + notarized DMG
+./scripts/build-swift-app.sh --debug    # debug build, native arch
 ```
 
-The release binary lands at:
-
-```
-swift-app/.build/apple/Products/Release/HuntingMapGenerator
-```
-
-The resource bundle with the frontend assets is placed next to the binary:
-
-```
-swift-app/.build/apple/Products/Release/HuntingMapGenerator_HuntingMapGenerator.bundle/
-```
+The app bundle is assembled at `dist-macos/swift/Hunting Map Generator (Swift).app`: the universal binary, `Info.plist` (versions taken from `src-tauri/tauri.conf.json`), the icon, and the frontend in `Contents/Resources/dist`. The frontend is not an SPM resource, because SPM's generated `Bundle.module` accessor embeds the absolute build path in the binary. Signing setup is described in [BUILDING.md](../BUILDING.md#macos-code-signing-and-notarization).
 
 ## Opening in Xcode
 
 ```bash
+./scripts/build-swift-app.sh --debug   # builds the frontend into Resources/dist
 open swift-app/Package.swift
 ```
 
-Xcode will open the Swift package.  Before running:
+Select the `HuntingMapGenerator` scheme and **My Mac**, then ⌘R. Debug builds load the frontend from `Sources/HuntingMapGenerator/Resources/dist`; rerun the script (or `yarn build` and copy `dist/` there) after frontend changes. Xcode runs and debugs the package, but a Swift package builds a bare executable, so Xcode can't archive it into a distributable app. Use `--release` for that; it signs with your Developer ID certificate without any Xcode signing settings.
 
-1. Select the `HuntingMapGenerator` scheme.
-2. Copy `dist/` (after running `yarn build`) into
-   `Sources/HuntingMapGenerator/Resources/dist/`, or run the build script once
-   to do it automatically.
-3. Set your development team in **Signing & Capabilities** if you want to run
-   on a device or submit to the Mac App Store.
+## Security
 
-Code signing is handled by Xcode's automatic signing.  The entitlements file
-(`App.entitlements`) enables the App Sandbox, outbound network access, and
-user-selected file read/write.
+- **App Sandbox** (`App.entitlements`): network client access plus files the user picks in an open/save dialog. Data lives in `~/Library/Containers/com.huntingmapgenerator.swift/`.
+- The web view only loads the app's own `mapgen://localhost` pages, under the same Content Security Policy as the Tauri build (`WebPolicy.swift`), and IPC messages are accepted only from that main frame.
+- The scheme handler refuses paths outside `dist/`; all ids that become file paths are checked (`DataStore.validateId`).
 
 ## Relationship to the Tauri build
 
@@ -81,5 +66,5 @@ user-selected file read/write.
 | IPC | Rust via `invoke()` | Swift via `WKScriptMessageHandler` |
 | Backend | `src-tauri/` | `swift-app/Sources/` |
 | Build | `yarn tauri build` | `./scripts/build-swift-app.sh` |
-| Data dir | `~/Library/Application Support/com.huntingmapgenerator.app` | same |
+| Data dir | sandbox container of `com.huntingmapgenerator.app` | sandbox container of `com.huntingmapgenerator.swift` |
 | project.json schema | same (camelCase JSON) | same |

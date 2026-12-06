@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the Developer ID build (signed with the hardened runtime).
+
+  The app runs in the App Sandbox. Its data lives in its own container,
+  ~/Library/Containers/<bundle id>/Data/Library/Application Support/
+  com.huntingmapgenerator.app — releases before 0.0.6 were unsandboxed and kept
+  data in ~/Library/Application Support/com.huntingmapgenerator.app, which the
+  sandboxed app doesn't see (a deliberate break, for the stronger isolation).
+  Files outside the container are reachable only after the user picks them in
+  a system open/save dialog.
+-->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.app-sandbox</key>
   <true/>
+  <!-- Map tiles, county boundaries, place search and layer downloads -->
   <key>com.apple.security.network.client</key>
   <true/>
+  <!-- Export folder, .huntmap import/export: only what the user picks -->
   <key>com.apple.security.files.user-selected.read-write</key>
   <true/>
 </dict>

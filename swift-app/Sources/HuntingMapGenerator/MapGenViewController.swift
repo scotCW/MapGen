@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-class MapGenViewController: NSViewController, WKScriptMessageHandler {
+class MapGenViewController: NSViewController, WKScriptMessageHandler, WKNavigationDelegate {
     private var webView: WKWebView!
 
     // MARK: - View lifecycle
@@ -41,6 +41,7 @@ class MapGenViewController: NSViewController, WKScriptMessageHandler {
         // Build the web view, filling the entire view controller view.
         webView = WKWebView(frame: view.bounds, configuration: config)
         webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = self
         view.addSubview(webView)
 
         // Load the React app via the custom scheme.
@@ -60,13 +61,31 @@ class MapGenViewController: NSViewController, WKScriptMessageHandler {
         }
     }
 
+    // MARK: - WKNavigationDelegate
+
+    /// Only the app's own pages may load. A remote page in this web view would
+    /// get the native IPC bridge. (New windows are refused too: there is no
+    /// WKUIDelegate, so window.open does nothing.)
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        let url = navigationAction.request.url
+        let isApp = url?.scheme == "mapgen" && url?.host == "localhost"
+        decisionHandler(isApp ? .allow : .cancel)
+    }
+
     // MARK: - WKScriptMessageHandler
 
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        guard message.name == "invoke",
+        // Accept IPC only from the app's own main frame.
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == "mapgen",
+              message.name == "invoke",
               let bodyString = message.body as? String,
               let data = bodyString.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
