@@ -100,7 +100,7 @@ Targets **x86_64 Ubuntu 22.04+**, with a Flatpak for other distributions.
 
 It builds the committed `HEAD` (via `git archive`), not uncommitted changes. On Apple Silicon give Docker Rosetta x86_64 emulation, e.g. `colima start --vm-type vz --vz-rosetta`; under plain QEMU the Rust build is very slow. The container runs `--privileged` because `flatpak-builder` sandboxes its build steps with bubblewrap. Cargo downloads and build output, the Yarn cache and the Flatpak runtime are kept in Docker volumes (`mapgen-*`), so rebuilds are much faster. Remove them with `docker volume rm mapgen-cargo-registry mapgen-cargo-target mapgen-yarn-cache mapgen-flatpak`.
 
-Everything the image downloads is pinned: the Ubuntu base image by digest, and Node, `rustup-init`, the Rust toolchain and the four AppImage helpers Tauri's bundler uses (linuxdeploy and its GTK, GStreamer and AppImage plugins) by exact version and SHA-256, in `scripts/linux/Dockerfile`. A changed upstream file fails the build. After the build the script checks that the bundler used the pinned helpers instead of downloading fresh ones. To update a pin, change the version and its checksum together.
+Everything the image downloads is pinned: the Ubuntu base image by digest, and Node, `rustup-init`, the Rust toolchain and the three AppImage helpers Tauri's bundler downloads (AppRun, linuxdeploy and its AppImage plugin) by exact version and SHA-256, in `scripts/linux/Dockerfile`. A changed upstream file fails the build, and so does any helper the bundler downloads that isn't pinned — after a Tauri upgrade that changes their names, update the pins to match `tauri-bundler`'s `bundle/linux/appimage/linuxdeploy.rs`. To update a pin, change the version and its checksum together.
 
 **On Ubuntu directly:**
 

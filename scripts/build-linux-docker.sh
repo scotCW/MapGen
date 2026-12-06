@@ -34,9 +34,15 @@ git archive --format=tar HEAD | docker run --rm -i --privileged --platform linux
     ./scripts/build-linux.sh --appimage --flatpak-direct --system
     # build-linux.sh empties the bundle dir first, so only this build is here.
     b=src-tauri/target/release/bundle
-    # The pinned AppImage helpers (see scripts/linux/Dockerfile) must not have
-    # been replaced by fresh, unpinned downloads during the build.
+    # The bundler must have used only the pinned AppImage helpers (see
+    # scripts/linux/Dockerfile): unchanged, and nothing else downloaded.
     sha256sum -c --quiet /root/tauri-helpers.sha256
+    extra=$(find /root/.cache/tauri -type f | sort | comm -23 - <(cut -d" " -f3 /root/tauri-helpers.sha256 | sort))
+    if [ -n "$extra" ]; then
+      echo "ERROR: the Tauri bundler downloaded unpinned files:" >&2
+      echo "$extra" >&2
+      exit 1
+    fi
     cp "$b"/deb/*.deb "$b"/rpm/*.rpm "$b"/appimage/*.AppImage "$b"/*.flatpak /out/
   '
 
