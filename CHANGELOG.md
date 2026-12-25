@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Format loosely follows 
 
 ## [0.0.6] - 2026-12-25
 
-Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows build may be added to this release later. Security hardening and a fix that makes downloaded layers actually work. The macOS app is still **unsigned** (signing and notarization are set up but not used for this release).
+Prerelease — **Windows, macOS and Linux** (see the `windows`, `macos` and `linux` tags). Security hardening and a fix that makes downloaded layers actually work. The macOS app is still **unsigned** (signing and notarization are set up but not used for this release).
 
 ### ⚠️ Breaking — macOS
 - **The macOS app is now sandboxed, so it starts with no data.** 0.0.5.1 and earlier kept projects and downloads in `~/Library/Application Support/com.huntingmapgenerator.app/`; the sandboxed app uses its own container and can't see that folder. To bring projects across, export each one as a `.huntmap` from the old version and import it in 0.0.6. County data must be downloaded again. (A custom data location set in `settings.json` is also no longer reachable.)
