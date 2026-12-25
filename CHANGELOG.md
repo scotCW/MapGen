@@ -2,9 +2,9 @@
 
 All notable changes to this project are documented here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.0.6] - 2026-12-05
+## [0.0.6] - 2026-12-25
 
-Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows build may be added to this release later. Security hardening, a signed macOS app, and a fix that makes downloaded layers actually work.
+Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows build may be added to this release later. Security hardening and a fix that makes downloaded layers actually work. The macOS app is still **unsigned** (signing and notarization are set up but not used for this release).
 
 ### ⚠️ Breaking — macOS
 - **The macOS app is now sandboxed, so it starts with no data.** 0.0.5.1 and earlier kept projects and downloads in `~/Library/Application Support/com.huntingmapgenerator.app/`; the sandboxed app uses its own container and can't see that folder. To bring projects across, export each one as a `.huntmap` from the old version and import it in 0.0.6. County data must be downloaded again. (A custom data location set in `settings.json` is also no longer reachable.)
@@ -13,7 +13,7 @@ Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows
 - **Downloaded layers never showed as downloaded, so they never drew** (0.0.5–0.0.5.1). The backend sent the download manifest, download progress and disk usage in snake_case while the UI reads camelCase, so the Data screen listed nothing as downloaded, showed a blank progress line and 0 bytes used. Existing snake_case `manifest.json` files still load.
 
 ### Security
-- **Signed and notarized macOS app** (Developer ID, hardened runtime). `scripts/sign-and-notarize.sh` now uses a notarytool keychain profile, so the app-specific password is no longer on the command line or in a file, and checks the result with Gatekeeper.
+- **Signing ready, not yet used**: `scripts/build-release.sh` can now sign with a Developer ID, use the hardened runtime and notarize. `scripts/sign-and-notarize.sh` takes credentials from a notarytool keychain profile, so the app-specific password is never on the command line or in a file, and checks the result with Gatekeeper. The 0.0.6 DMG is built with `--unsigned`, which ad-hoc signs the app so the sandbox and hardened runtime still apply.
 - **App Sandbox** on macOS: network access plus files and folders the user picks in a dialog. The always-on Downloads-folder access was removed.
 - **Content Security Policy** (it was off): only the app's own scripts run, and the page can reach only the USGS basemap, Census TIGERweb and OpenStreetMap Nominatim.
 - **Navigation lock**: the window can no longer navigate to any page but the app's own, so a remote page can never get the app's commands.
@@ -32,6 +32,8 @@ Prerelease — **macOS and Linux** (see the `macos` and `linux` tags); a Windows
 
 ### Dependencies
 - `@tauri-apps/api`/`cli` 2.13.0, `tauri` 2.13.0 and plugins to match, `maplibre-gl` 6.20.0, `vite` 8.4.0, `@types/react` 19.3.3 (#44); `cookie` 0.18.3 (#45).
+- `sha2` 0.11.3 (#46); `maplibre-gl` 6.21.0, `@vitejs/plugin-react`, `vite` (#47).
+- `tauri` 2.13.1, `tauri-build` 2.8.1, `serde` 1.0.230, `serde_json` 1.0.157, `chrono` 0.4.46, `tokio` 1.54.2 (#50); `@tauri-apps/cli` 2.13.1, `maplibre-gl` 6.23.0, `typescript` 7.1.2, `vite` 8.4.4, `@types/react` 19.3.4 (#51).
 
 ## [0.0.5.1] - 2026-10-26
 

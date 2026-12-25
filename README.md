@@ -74,7 +74,7 @@ macOS 12 or later, Apple Silicon or Intel.
 1. Download `Hunting-Map-Generator-<version>-macos-universal.dmg` from the latest [macOS release](https://github.com/scotCW/MapGen/releases) (tagged `macos`).
 2. Open it and drag **Hunting Map Generator** into **Applications**.
 
-From 0.0.6 the app is **signed with a Developer ID and notarized by Apple**, so it opens normally. (Releases before 0.0.6 were unsigned and needed right-click → **Open** the first time.)
+The app is **not signed or notarized yet**, so macOS blocks it the first time. To open it: try to open it once, then go to **System Settings → Privacy & Security**, scroll to the message about *Hunting Map Generator*, click **Open Anyway** and confirm. (On macOS 14 and earlier, right-click the app → **Open** also works.)
 
 The app runs in the macOS **App Sandbox**: it can reach the internet and the files and folders you choose in an open or save dialog, and nothing else.
 

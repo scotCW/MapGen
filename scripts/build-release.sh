@@ -4,7 +4,8 @@
 # app, signed with Developer ID, notarized, in a DMG.
 #
 #   ./scripts/build-release.sh              # signed + notarized DMG (the release)
-#   ./scripts/build-release.sh --unsigned   # unsigned DMG, for local testing
+#   ./scripts/build-release.sh --unsigned   # unsigned DMG (ad-hoc signed, still
+#                                           # sandboxed) — what 0.0.6 ships
 #
 # Output: dist-macos/Hunting-Map-Generator-<version>-macos-universal.dmg
 # Signing setup: see .env.signing.example and BUILDING.md.
@@ -46,12 +47,26 @@ check_no_home() {
 mkdir -p "$OUT_DIR"
 
 if [[ "$UNSIGNED" == "1" ]]; then
-  echo "==> Building unsigned universal DMG ($VERSION)"
-  PATH="$HOME/.cargo/bin:$PATH" yarn tauri build --target universal-apple-darwin --bundles dmg
+  echo "==> Building unsigned universal app ($VERSION)"
+  PATH="$HOME/.cargo/bin:$PATH" yarn tauri build --target universal-apple-darwin --bundles app
   check_no_home "$TARGET_DIR/hunting-map-generator"
-  cp "$TARGET_DIR"/bundle/dmg/*.dmg "$DMG"
+  APP_PATH="$TARGET_DIR/bundle/macos/Hunting Map Generator.app"
+  # Without a signature carrying the entitlements the app would run outside
+  # the App Sandbox. An ad-hoc signature keeps the sandbox and hardened
+  # runtime; Gatekeeper still treats the app as unsigned.
+  codesign --force --options runtime --sign - \
+    --entitlements "$REPO_ROOT/src-tauri/entitlements.plist" "$APP_PATH"
+  codesign -d --entitlements - "$APP_PATH" 2>/dev/null | grep -q app-sandbox \
+    || { echo "ERROR: sandbox entitlement missing" >&2; exit 1; }
+  STAGE="$(mktemp -d)"
+  ditto "$APP_PATH" "$STAGE/Hunting Map Generator.app"
+  ln -s /Applications "$STAGE/Applications"
+  rm -f "$DMG"
+  hdiutil create -volname "Hunting Map Generator" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+  rm -rf "$STAGE"
   echo ""
-  echo "==> Unsigned DMG: $DMG"
+  echo "==> Unsigned (ad-hoc, sandboxed) DMG: $DMG"
+  shasum -a 256 "$DMG"
   exit 0
 fi
 

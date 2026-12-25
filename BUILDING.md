@@ -60,7 +60,7 @@ pick the `HuntingMapGenerator` scheme and **My Mac**, and run with ⌘R. Run `./
 
 ## macOS Code Signing and Notarization
 
-macOS releases are signed with a **Developer ID Application** certificate, use the hardened runtime, and are notarized by Apple, so they open without Gatekeeper warnings. Both apps run in the **App Sandbox** (entitlements: `src-tauri/entitlements.plist`, `swift-app/App.entitlements`).
+A signed build uses a **Developer ID Application** certificate and the hardened runtime, and is notarized by Apple, so it opens without Gatekeeper warnings. (0.0.6 shipped unsigned, built with `--unsigned`.) Both apps run in the **App Sandbox** (entitlements: `src-tauri/entitlements.plist`, `swift-app/App.entitlements`).
 
 One-time setup:
 
@@ -78,7 +78,7 @@ Then:
 ./scripts/build-swift-app.sh --release
 ```
 
-`scripts/sign-and-notarize.sh` signs inside-out with a secure timestamp, notarizes and staples the app, builds the DMG (with an Applications link), signs, notarizes and staples that too, then runs a Gatekeeper (`spctl`) check. A rejected submission prints Apple's log. `./scripts/build-release.sh --unsigned` builds an unsigned DMG for local testing.
+`scripts/sign-and-notarize.sh` signs inside-out with a secure timestamp, notarizes and staples the app, builds the DMG (with an Applications link), signs, notarizes and staples that too, then runs a Gatekeeper (`spctl`) check. A rejected submission prints Apple's log. `./scripts/build-release.sh --unsigned` builds an unsigned DMG instead: the app gets an ad-hoc signature carrying the entitlements, so it still runs sandboxed with the hardened runtime, but Gatekeeper treats it as unsigned.
 
 Both build scripts refuse to finish if the binary still contains your home folder path (rustc and swiftc embed source paths; the scripts remap them).
 
